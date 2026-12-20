@@ -1,23 +1,19 @@
 # terraform-aws-waf-webaclv2
 
-Terraform module to configure WAF Web ACL V2 for Application Load Balancer or
-Cloudfront distribution.
+Terraform module to create an AWS WAF (WAFv2) web ACL for Application Load
+Balancers or CloudFront distributions.
 
-Supported WAF v2 components:
+## Features
 
-- [AWS-managed rules](https://docs.aws.amazon.com/waf/latest/developerguide/aws-managed-rule-groups-list.html)
-- Associating WAFv2 ACL with one or more Application Load Balancers (ALB)
-- Blocking IP Sets
-- Rate limiting IPs (and optional scope down statements)
-- Byte Match statements
-- Geo set statements
-- Logical Statements (AND, OR, NOT)
-- Size constraint statements
-- Label Match statements
-- Regex Match statements
-- Regex Pattern Match statements
-- Custom responses
-- Attach Custom Rule Groups
+- AWS managed rule groups, with per-rule action overrides and scope-down
+  statements
+- Your own rule groups, referenced by ARN
+- Rate limiting by IP, forwarded IP or custom keys
+- Byte, regex, size, SQL injection, XSS, geo, IP set and label match rules
+- AND, OR and NOT statements to combine matches
+- Custom block responses, CAPTCHA and challenge actions
+- Attach to one or many load balancers, or use with CloudFront
+- Optional logging to Kinesis Data Firehose with redacted fields and filters
 
 ## Usage
 
@@ -25,376 +21,204 @@ Supported WAF v2 components:
 module "waf" {
   source = "github.com/cruxstack/terraform-aws-waf-webaclv2?ref=v1.x.x"
 
-  name_prefix          = "test-waf-setup"
-  scope                = "REGIONAL"
-  allow_default_action = true # set to allow if not specified
+  name_prefix = "example"
+  alb_arn     = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/example/1234567890abcdef"
 
   visibility_config = {
-    metric_name = "test-waf-setup-waf-main-metrics"
+    metric_name = "example-waf"
   }
 
   rules = [
     {
-      name     = "AWSManagedRulesCommonRuleSet-rule-1"
-      priority = "1"
-
+      name            = "AWSManagedRulesCommonRuleSet"
+      priority        = 1
       override_action = "none"
-
-      visibility_config = {
-        metric_name                = "AWSManagedRulesCommonRuleSet-metric"
-      }
 
       managed_rule_group_statement = {
-        name        = "AWSManagedRulesCommonRuleSet"
-        vendor_name = "AWS"
-        rule_action_overrides = [
-          {
-            action_to_use = {
-              count = {}
-            }
+        name = "AWSManagedRulesCommonRuleSet"
+      }
 
-            name = "SizeRestrictions_QUERYSTRING"
-          },
-          {
-            action_to_use = {
-              count = {}
-            }
-
-            name = "SizeRestrictions_BODY"
-          },
-          {
-            action_to_use = {
-              count = {}
-            }
-
-            name = "GenericRFI_QUERYARGUMENTS"
-          }
-        ]
+      visibility_config = {
+        metric_name = "AWSManagedRulesCommonRuleSet"
       }
     },
-
-    {
-      name     = "AWSManagedRulesKnownBadInputsRuleSet-rule-2"
-      priority = "2"
-
-      override_action = "count"
-
-      visibility_config = {
-        metric_name = "AWSManagedRulesKnownBadInputsRuleSet-metric"
-      }
-
-      managed_rule_group_statement = {
-        name        = "AWSManagedRulesKnownBadInputsRuleSet"
-        vendor_name = "AWS"
-      }
-    },
-
-    {
-      name     = "AWSManagedRulesPHPRuleSet-rule-3"
-      priority = "3"
-
-      override_action = "none"
-
-      visibility_config = {
-        cloudwatch_metrics_enabled = false
-        metric_name                = "AWSManagedRulesPHPRuleSet-metric"
-        sampled_requests_enabled   = false
-      }
-
-      managed_rule_group_statement = {
-        name        = "AWSManagedRulesPHPRuleSet"
-        vendor_name = "AWS"
-      }
-    },
-
-    ### Byte Match Rule example
-    # Refer to https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafv2_web_acl#byte-match-statement
-    # for all of the options available.
-    # Additional examples available in the examples directory
-    {
-      name     = "ByteMatchRule-4"
-      priority = "4"
-
-      action = "count"
-
-      visibility_config = {
-        cloudwatch_metrics_enabled = false
-        metric_name                = "ByteMatchRule-metric"
-        sampled_requests_enabled   = false
-      }
-
-      byte_match_statement = {
-        field_to_match = {
-          uri_path = "{}"
-        }
-        positional_constraint = "STARTS_WITH"
-        search_string         = "/path/to/match"
-        priority              = 0
-        type                  = "NONE"
-      }
-    },
-
-    ### Geo Match Rule example
-    {
-      name     = "GeoMatchRule-5"
-      priority = "5"
-
-      action = "allow"
-
-      visibility_config = {
-        cloudwatch_metrics_enabled = false
-        metric_name                = "GeoMatchRule-metric"
-        sampled_requests_enabled   = false
-      }
-
-      geo_match_statement = {
-        country_codes = ["NL", "GB", "US"]
-      }
-    },
-
-    ### IP Set Rule example
-    {
-      name     = "IpSetRule-6"
-      priority = "6"
-
-      action = "allow"
-
-      visibility_config = {
-        cloudwatch_metrics_enabled = false
-        metric_name                = "IpSetRule-metric"
-        sampled_requests_enabled   = false
-      }
-
-      ip_set_reference_statement = {
-        arn = "arn:aws:wafv2:eu-west-1:111122223333:regional/ipset/ip-set-test/a1bcdef2-1234-123a-abc0-1234a5bc67d8"
-      }
-    },
-
-    ### IP Rate Based Rule example
-    {
-      name     = "IpRateBasedRule-7"
-      priority = "7"
-
-      action = "block"
-
-      visibility_config = {
-        cloudwatch_metrics_enabled = false
-        metric_name                = "IpRateBasedRule-metric"
-        sampled_requests_enabled   = false
-      }
-
-      rate_based_statement = {
-        limit              = 100
-        aggregate_key_type = "IP"
-        # Optional scope_down_statement to refine what gets rate limited
-        scope_down_statement = {
-          not_statement = {
-            byte_match_statement = {
-              field_to_match = {
-                uri_path = "{}"
-              }
-              positional_constraint = "STARTS_WITH"
-              search_string         = "/path/to/match"
-              priority              = 0
-              type                  = "NONE"
-            }
-          }
-        }
-      }
-    },
-
-    ### NOT rule example (can be applied to byte_match, geo_match, and ip_set rules)
-    {
-      name     = "NotByteMatchRule-8"
-      priority = "8"
-
-      action = "count"
-
-      visibility_config = {
-        cloudwatch_metrics_enabled = false
-        metric_name                = "NotByteMatchRule-metric"
-        sampled_requests_enabled   = false
-      }
-
-      not_statement = {
-        byte_match_statement = {
-          field_to_match = {
-            uri_path = "{}"
-          }
-          positional_constraint = "STARTS_WITH"
-          search_string         = "/path/to/match"
-          priority              = 0
-          type                  = "NONE"
-        }
-      }
-    },
-
-    ### Regex Match Rule example
-    {
-      name     = "RegexMatchRule-9"
-      priority = "9"
-
-      action = "allow"
-
-      visibility_config = {
-        cloudwatch_metrics_enabled = false
-        metric_name                = "RegexMatchRule-metric"
-        sampled_requests_enabled   = false
-      }
-
-      byte_match_statement = {
-          field_to_match = {
-            uri_path = "{}"
-          }
-          regex_string         = "/foo/"
-          priority              = 0
-          type                  = "NONE"
-        }
-
-    ### Attach Custom Rule Group example
-    {
-      name     = "CustomRuleGroup-1"
-      priority = "9"
-
-      override_action = "none"
-
-      visibility_config = {
-        cloudwatch_metrics_enabled = false
-        metric_name                = "CustomRuleGroup-metric"
-        sampled_requests_enabled   = false
-      }
-
-      rule_group_reference_statement = {
-        arn = "arn:aws:wafv2:eu-west-1:111122223333:regional/rulegroup/rulegroup-test/a1bcdef2-1234-123a-abc0-1234a5bc67d8"
-      }
-
-    ### Regex Match Rule example
-    {
-      name     = "RegexMatchRule-9"
-      priority = "9"
-
-      action = "allow"
-
-      visibility_config = {
-        cloudwatch_metrics_enabled = false
-        metric_name                = "RegexMatchRule-metric"
-        sampled_requests_enabled   = false
-      }
-
-      byte_match_statement = {
-          field_to_match = {
-            uri_path = "{}"
-          }
-          regex_string         = "/foo/"
-          priority              = 0
-          type                  = "NONE"
-        }
-
-    ### Attach Custom Rule Group example
-    {
-      name     = "CustomRuleGroup-1"
-      priority = "9"
-
-      override_action = "none"
-
-      visibility_config = {
-        cloudwatch_metrics_enabled = false
-        metric_name                = "CustomRuleGroup-metric"
-        sampled_requests_enabled   = false
-      }
-
-      rule_group_reference_statement = {
-        arn = "arn:aws:wafv2:eu-west-1:111122223333:regional/rulegroup/rulegroup-test/a1bcdef2-1234-123a-abc0-1234a5bc67d8"
-      }
-    },
-
-    ### Size constraint Rule example
-    # Refer to https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafv2_web_acl#size-constraint-statement
-    # for all of the options available.
-    # Additional examples available in the examples directory
-    {
-      name     = "BodySizeConstraint"
-      priority = 0
-      size_constraint_statement = {
-        field_to_match = {
-          body = "{}"
-        }
-        comparison_operator = "GT"
-        size                = 8192
-        priority            = 0
-        type                = "NONE"
-      }
-
-      action = "count"
-
-      visibility_config = {
-        cloudwatch_metrics_enabled = true
-        metric_name                = "BodySizeConstraint"
-        sampled_requests_enabled   = true
-      }
-    },
-
-    ### Regex Pattern Set Reference Rule example
-    # Refer to https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafv2_web_acl#regex-pattern-set-reference-statement
-    # for all of the options available.
-    # Additional examples available in the examples directory
-    {
-      name = "MatchRegexRule-1"
-      priority = "1"
-
-      action = "none"
-
-      visibility_config = {
-        cloudwatch_metrics_enabled = true
-        metric_name                = "RegexBadBotsUserAgent-metric"
-        sampled_requests_enabled   = false
-      }
-
-      # You need to previously create you regex pattern
-      # Refer to https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafv2_regex_pattern_set
-      # for all of the options available.
-      regex_pattern_set_reference_statement = {
-        arn       = aws_wafv2_regex_pattern_set.example.arn
-        field_to_match = {
-          single_header = {
-            name = "user-agent"
-          }
-        }
-        priority  = 0
-        type      = "LOWERCASE" # The text transformation type
-      }
-    }
   ]
-
-  tags = {
-    "Name" = "test-waf-setup"
-    "Env"  = "test"
-  }
 }
 ```
 
-### WAFv2 for CloudFront
+The web ACL needs a `visibility_config`. Without a load balancer, set
+`create_alb_association = false`.
+
+For CloudFront, set `scope = "CLOUDFRONT"` and `create_alb_association = false`,
+use an AWS provider in `us-east-1`, and pass `web_acl_arn` to the
+distribution's `web_acl_id`.
+
+## Inputs
+
+| Name | Description | Type | Default | Required |
+| --- | --- | --- | --- | --- |
+| `name_prefix` | Name prefix used to create resources. | `string` | n/a | yes |
+| `scope` | Specifies whether this is for an AWS CloudFront distribution or for a regional application. Valid values are CLOUDFRONT or REGIONAL. To work with CloudFront, you must also specify the region us-east-1 (N. Virginia) on the AWS provider. | `string` | `"REGIONAL"` | no |
+| `allow_default_action` | Set to `true` for WAF to allow requests by default. Set to `false` for WAF to block requests by default. | `bool` | `true` | no |
+| `visibility_config` | Visibility config for WAFv2 web acl. <https://www.terraform.io/docs/providers/aws/r/wafv2_web_acl.html#visibility-configuration> | `map(string)` | `{}` | no |
+| `rules` | List of WAF rules. | `any` | `[]` | no |
+| `custom_response_bodies` | Custom response bodies to be referenced on a per rule basis. <https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafv2_web_acl#custom-response-body> | `list(object)` | `[]` | no |
+| `alb_arn` | Application Load Balancer ARN | `string` | `""` | no |
+| `alb_arn_list` | Application Load Balancer ARN list | `list(string)` | `[]` | no |
+| `create_alb_association` | Whether to create alb association with WAF web acl | `bool` | `true` | no |
+| `create_logging_configuration` | Whether to create logging configuration in order to start logging from a WAFv2 Web ACL to Amazon Kinesis Data Firehose. | `bool` | `false` | no |
+| `log_destination_configs` | The Amazon Kinesis Data Firehose Amazon Resource Name (ARNs) that you want to associate with the web ACL. Currently, only 1 ARN is supported. | `list(string)` | `[]` | no |
+| `redacted_fields` | The parts of the request that you want to keep out of the logs. Up to 100 `redacted_fields` blocks are supported. | `any` | `[]` | no |
+| `logging_filter` | A configuration block that specifies which web requests are kept in the logs and which are dropped. You can filter on the rule action and on the web request labels that were applied by matching rules during web ACL evaluation. | `any` | `{}` | no |
+| `tags` | A map of tags (key-value pairs) passed to resources. | `map(string)` | `{}` | no |
+
+See the [registry](https://registry.terraform.io/modules/cruxstack/waf-webaclv2/aws/latest?tab=inputs)
+for every input.
+
+## Outputs
+
+| Name | Description |
+| --- | --- |
+| `web_acl_arn` | The ARN of the WAFv2 WebACL. |
+| `web_acl_assoc_acl_arn` | The ARN of the Web ACL attached to the Web ACL Association |
+| `web_acl_assoc_alb_list_acl_arn` | The ARN of the Web ACL attached to the Web ACL Association for the alb_list resource |
+| `web_acl_assoc_alb_list_id` | The ID of the Web ACL Association for the alb_list resource |
+| `web_acl_assoc_alb_list_resource_arn` | The ARN of the ALB attached to the Web ACL Association for the alb_list resource |
+| `web_acl_assoc_id` | The ID of the Web ACL Association |
+| `web_acl_assoc_resource_arn` | The ARN of the ALB attached to the Web ACL Association |
+| `web_acl_capacity` | The web ACL capacity units (WCUs) currently being used by this web ACL. |
+| `web_acl_id` | The ID of the WAFv2 WebACL. |
+| `web_acl_logging_configuration_id` | The ID of the Web ACL logging configuration resource |
+| `web_acl_name` | The name of the WAFv2 WebACL. |
+| `web_acl_rule_names` | List of created rule names |
+| `web_acl_visibility_config_name` | The web ACL visibility config name |
+
+## Rules
+
+Each item in `rules` is one rule. It needs a `name`, a `priority`, a
+`visibility_config` and one statement:
+
+- `managed_rule_group_statement` or `rule_group_reference_statement`, with
+  `override_action` set to `none` or `count`
+- `byte_match_statement`, `regex_match_statement`,
+  `regex_pattern_set_reference_statement`, `size_constraint_statement`,
+  `sqli_match_statement`, `xss_match_statement`, `geo_match_statement`,
+  `ip_set_reference_statement`, `label_match_statement`,
+  `rate_based_statement`, `and_statement`, `or_statement` or `not_statement`,
+  with `action` set to `allow`, `block`, `count`, `captcha` or `challenge`
+
+A rule can also set `rule_labels`, and a `block` rule can set
+`custom_response` with `response_code`, `custom_response_body_key` and
+`response_headers`.
+
+Statements follow the
+[`aws_wafv2_web_acl`](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/wafv2_web_acl)
+arguments, with these differences:
+
+- Repeated blocks are lists with plural names, such as
+  `rule_action_overrides`, `custom_keys`, and the `statements` of
+  `and_statement` and `or_statement`.
+- A statement's text transformation is set with `priority` and `type` on the
+  statement itself.
+- Match fields that take no arguments, such as `uri_path` and `body`, take the
+  string `"{}"`.
+
+Some common rules:
 
 ```hcl
-module "waf" {
-  source = "github.com/cruxstack/terraform-aws-waf-webaclv2?ref=v1.x.x"
+rules = [
+  {
+    name            = "AWSManagedRulesCommonRuleSet"
+    priority        = 1
+    override_action = "none"
 
-  name_prefix = "test-waf-setup-cloudfront"
-  scope       = "CLOUDFRONT"
+    managed_rule_group_statement = {
+      name = "AWSManagedRulesCommonRuleSet"
+      rule_action_overrides = [
+        { name = "SizeRestrictions_BODY", action_to_use = { count = {} } },
+      ]
+    }
 
-  // ...
-}
+    visibility_config = { metric_name = "AWSManagedRulesCommonRuleSet" }
+  },
+  {
+    name     = "rate-limit-api"
+    priority = 2
+    action   = "block"
+
+    rate_based_statement = {
+      limit              = 1000
+      aggregate_key_type = "IP"
+
+      scope_down_statement = {
+        byte_match_statement = {
+          field_to_match        = { uri_path = "{}" }
+          positional_constraint = "STARTS_WITH"
+          search_string         = "/api/"
+          priority              = 0
+          type                  = "NONE"
+        }
+      }
+    }
+
+    visibility_config = { metric_name = "rate-limit-api" }
+  },
+  {
+    name     = "block-countries"
+    priority = 3
+    action   = "block"
+
+    custom_response = {
+      response_code = 451
+    }
+
+    geo_match_statement = {
+      country_codes = ["KP", "IR"]
+    }
+
+    visibility_config = { metric_name = "block-countries" }
+  },
+  {
+    name     = "block-bad-bots"
+    priority = 4
+    action   = "block"
+
+    regex_pattern_set_reference_statement = {
+      arn            = aws_wafv2_regex_pattern_set.bad_bots.arn
+      field_to_match = { single_header = { name = "user-agent" } }
+      priority       = 0
+      type           = "LOWERCASE"
+    }
+
+    visibility_config = { metric_name = "block-bad-bots" }
+  },
+  {
+    name            = "shared-rules"
+    priority        = 5
+    override_action = "none"
+
+    rule_group_reference_statement = {
+      arn = aws_wafv2_rule_group.shared.arn
+    }
+
+    visibility_config = { metric_name = "shared-rules" }
+  },
+]
 ```
 
-## Logging configuration
+## Logging
 
-When you enable logging configuration for WAFv2. Remember to follow the naming
-convention defined in [AWS's documentation](https://docs.aws.amazon.com/waf/latest/developerguide/logging.html).
-Importantly, make sure that Amazon Kinesis Data Firehose is using a name
-starting with the prefix `aws-waf-logs-`.
+Set `create_logging_configuration = true` and pass a Kinesis Data Firehose
+stream ARN in `log_destination_configs`. AWS requires the stream name to start
+with `aws-waf-logs-`; see the
+[WAF logging docs](https://docs.aws.amazon.com/waf/latest/developerguide/logging.html).
 
 ## Acknowledgment
 
-This module was initially derived from [uMotif’s terraform-aws-waf-webaclv2](https://github.com/umotif-public/terraform-aws-waf-webaclv2).
-Significant modifications and refactoring have been made in this repository.
+This module was first derived from
+[uMotif's terraform-aws-waf-webaclv2](https://github.com/umotif-public/terraform-aws-waf-webaclv2).
+It has since been changed and refactored a great deal.
 
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
